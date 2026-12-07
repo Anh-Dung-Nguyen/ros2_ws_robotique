@@ -43,8 +43,6 @@ public:
         declare_parameter<double>("low_delta", 0.025);
         declare_parameter<int>("low_row0", 4);
         declare_parameter<double>("see_object_dist", 0.40);
-        declare_parameter<double>("grasp_trigger", 0.20);
-        declare_parameter<double>("grasp_crawl", 0.16);
         declare_parameter<double>("clear_speed", 0.08);
         declare_parameter<double>("clear_time", 0.80);
 
@@ -88,7 +86,6 @@ public:
         line_stamp_ = stamp_;
         approach_stamp_ = stamp_;
         back_start_ = stamp_;
-        crawl_stamp_ = stamp_;
         return_time_ = 0.0;
         return_goal_ = 0.0;
         publishGrip(true);
@@ -200,8 +197,6 @@ private:
         }
     }
 
-    // Avance vers l'objet SANS quitter la ligne : vx vient du ToF,
-    // vy et wz viennent du suivi de ligne (le même que l'aller).
     geometry_msgs::msg::Twist blendApproach()
     {
         auto grasp = grasper_.compute_twist();
@@ -244,8 +239,6 @@ private:
             cmd.linear.x, cmd.angular.z);
     }
 
-    // Même boucle que line_servoing_dual : compute_twist() utilise
-    // le capteur avant ET le capteur arrière, à chaque message couleur.
     void driveDual(int direction, double speed, bool forward)
     {
         if (!follower_.ready()) return;
@@ -297,49 +290,14 @@ private:
                 break;
             }
             case APPROACH: {
-                grasper_.observe();
-                double trigger = get_parameter("grasp_trigger").as_double();
-                if (!grasp_latched_ && grasper_.isObject()
-                    && grasper_.getMinDistance() < trigger) {
-                    grasp_latched_ = true;
-                    crawl_done_ = 0.0;
-                    crawl_stamp_ = now();
-                    RCLCPP_INFO(get_logger(),
-                        "Objet à %.2f m : %.0f cm sur la ligne, puis fermeture",
-                        grasper_.getMinDistance(),
-                        get_parameter("grasp_crawl").as_double() * 100.0);
-                }
-
-                // L'objet de 2-3 cm sort de l'image avant la pince.
-                // On ne l'abandonne plus : on reste sur la ligne jusqu'à la pince.
-                if (grasp_latched_) {
-                    if (!follower_.ready()) {
-                        stopRobot();
-                        break;
-                    }
-                    double speed = get_parameter("line_vel").as_double();
-                    applyLineParams(speed, +1);
-                    cmd = follower_.compute_twist();
-                    rclcpp::Time t = now();
-                    double dt = (t - crawl_stamp_).seconds();
-                    crawl_stamp_ = t;
-                    if (dt > 0.0 && dt < 0.5 && cmd.linear.x > 0.0) {
-                        crawl_done_ += cmd.linear.x * dt;
-                        traveled_fwd_ += cmd.linear.x * dt;
-                    }
-                    if (crawl_done_ >= get_parameter("grasp_crawl").as_double()) {
-                        stopRobot();
-                        publishGrip(false);
-                        state_ = GRASP;
-                        stamp_ = now();
-                        RCLCPP_INFO(get_logger(),
-                            "Saisie après %.2f m sur la ligne", crawl_done_);
-                        break;
-                    }
-                    cmd_pub_->publish(cmd);
+                if (grasper_.objectCanBeGrasped()) {
+                    stopRobot();
+                    publishGrip(false);
+                    state_ = GRASP;
+                    stamp_ = now();
+                    RCLCPP_INFO(get_logger(), "Saisie");
                     break;
                 }
-
                 cmd = blendApproach();
                 {
                     rclcpp::Time t = now();
@@ -354,7 +312,6 @@ private:
                     if (lost_count_ > 10) {
                         state_ = FOLLOW_FWD;
                         grasper_.resetGrasp();
-                        grasp_latched_ = false;
                         RCLCPP_INFO(get_logger(), "Objet perdu, retour au suivi");
                     }
                 } else {
@@ -485,15 +442,12 @@ private:
     int lost_count_;
     bool grip_open_ = true;
     bool keep_grip_ = false;
-    bool grasp_latched_ = false;
-    double crawl_done_ = 0.0;
     int back_log_ = 0;
     float last_wz_ = 0.5f;
     rclcpp::Time stamp_;
     rclcpp::Time line_stamp_;
     rclcpp::Time approach_stamp_;
     rclcpp::Time back_start_;
-    rclcpp::Time crawl_stamp_;
     double traveled_fwd_;
     double traveled_back_;
     double return_goal_;
@@ -509,3 +463,6 @@ int main(int argc, char * argv[])
     rclcpp::shutdown();
     return 0;
 }
+
+// Commande exécuté
+// ros2 run robot object_grasping_node --ros-args -p mode:=challenge   -p see_object_dist:=0.35   -p distance_target:=0.03 -p d_blind:=0.03 -p open_time:=0.0   -p kp_front:=-1.8 -p kp_back:=-1.8 -p target_v:=0.50 -p dist_sensor:=0.04   -p line_vel:=0.09 -p back_vel:=0.09 -p kp_z:=2.0 -p open_speed:=0.06   -p r_min_f:=95.0 -p r_max_f:=210.0 -p g_min_f:=116.0 -p g_max_f:=264.0 -p b_min_f:=83.0 -p b_max_f:=158.0   -p r_min_b:=78.0 -p r_max_b:=182.0 -p g_min_b:=104.0 -p g_max_b:=246.0 -p b_min_b:=74.0 -p b_max_b:=148.0

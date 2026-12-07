@@ -23,7 +23,6 @@ public:
     bool isCalibrated() const { return calibrated_; }
     bool isObject() const;
 
-    void observe();
     geometry_msgs::msg::Twist compute_twist();
     bool objectCanBeGrasped() const { return objectCanBeGrasped_; }
     bool committed() const { return phase_ != SERVO; }

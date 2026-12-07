@@ -104,30 +104,30 @@ bool Grasper::pixelIsObject(int row, int col) const
 
 bool Grasper::pixelIsLowObject(int row, int col) const
 {
-    // Grille 8x8 : l'objet de 2-3 cm n'est vu que dans les 4 lignes
-    // du bas (zone 4x8, lignes 4 à 7). On compare chaque case à
-    // sa distance à vide, pas au minimum de la ligne : le sol ou
-    // le châssis sur une seule case ne masque pas les autres.
     if (row < low_row0_) return false;
     int i = row * 8 + col;
-    float base = floor_px_[i];
-    if (base > 9.0f) return false;
     float v = data_[i];
-    return v > 0.03f && (base - v) > low_delta_;
+    if (v <= 0.03f || v >= 0.95f) return false;
+    if (v < max_value_line_[row]) return true;
+    float base = floor_px_[i];
+    return base < 9.0f && (base - v) > low_delta_;
 }
 
 bool Grasper::isObject() const
 {
     if (!calibrated_) return false;
-    int tall = 0;
+    int upper = 0;
     int low = 0;
     for (int row = 0; row < 8; ++row) {
         for (int col = 0; col < 8; ++col) {
-            if (pixelIsObject(row, col)) ++tall;
-            if (pixelIsLowObject(row, col)) ++low;
+            if (row < low_row0_) {
+                if (pixelIsObject(row, col)) ++upper;
+            } else if (pixelIsLowObject(row, col)) {
+                ++low;
+            }
         }
     }
-    return tall >= 4 || low >= 4;
+    return upper >= 4 || low >= 2;
 }
 
 void Grasper::computeGeometry()
@@ -140,17 +140,18 @@ void Grasper::computeGeometry()
     }
     if (!calibrated_) return;
 
-    int tall = 0;
+    int upper = 0;
     int low = 0;
     for (int row = 0; row < 8; ++row) {
         for (int col = 0; col < 8; ++col) {
-            if (pixelIsObject(row, col)) ++tall;
-            if (pixelIsLowObject(row, col)) ++low;
+            if (row < low_row0_) {
+                if (pixelIsObject(row, col)) ++upper;
+            } else if (pixelIsLowObject(row, col)) {
+                ++low;
+            }
         }
     }
-    // Bâton : 4 cases n'importe où, ancienne détection.
-    // Petit objet : 4 cases dans la zone 4x8 du bas.
-    low_object_ = (tall < 4 && low >= 4);
+    low_object_ = (upper < 4 && low >= 2);
 
     for (int row = 0; row < 8; ++row) {
         for (int col = 0; col < 8; ++col) {
@@ -176,12 +177,6 @@ void Grasper::computeGeometry()
         sum_wx += w * x;
     }
     if (sum_w > 0.0f) lateral_ = sum_wx / sum_w;
-}
-
-void Grasper::observe()
-{
-    if (!calibrated_ || !has_frame_) return;
-    computeGeometry();
 }
 
 geometry_msgs::msg::Twist Grasper::compute_twist()
@@ -211,8 +206,6 @@ geometry_msgs::msg::Twist Grasper::compute_twist()
 
     float e_x = d_min_ - distance_target_;
     float vx = kp_x_ * e_x;
-    // Loin de la consigne, on garde une vitesse proche du suivi de ligne.
-    // On ne ralentit que dans les derniers centimètres.
     if (e_x > 0.025f && vx < 0.10f) vx = 0.10f;
     vx = clamp(vx, -0.05f, 0.12f);
     float wz = clamp(kp_z_ * (-lateral_), -1.2f, 1.2f);
@@ -221,9 +214,6 @@ geometry_msgs::msg::Twist Grasper::compute_twist()
     bool aligned;
     int need;
     if (low_object_) {
-        // L'objet bas disparaît sous le capteur vers 12-16 cm.
-        // On avance à l'aveugle avant de le perdre, sans exiger
-        // un centrage précis (2 pixels seulement).
         near = d_min_ < low_trigger_ && d_min_ > 0.03f;
         aligned = true;
         need = 1;
