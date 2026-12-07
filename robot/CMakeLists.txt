@@ -86,4 +86,18 @@ target_compile_features(line_challenge_1 PUBLIC c_std_99 cxx_std_17)
 install(TARGETS line_challenge_1
   DESTINATION lib/${PROJECT_NAME})
 
+#challenge_2
+add_executable(object_grasping_node
+  src/object_grasping_node.cpp
+  src/Grasper.cpp
+  src/line_follower.cpp
+  src/tools.cpp)
+target_link_libraries(object_grasping_node PUBLIC rclcpp::rclcpp ${geometry_msgs_TARGETS} ${std_msgs_TARGETS} ${roverc_TARGETS})
+target_include_directories(object_grasping_node PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_compile_features(object_grasping_node PUBLIC c_std_99 cxx_std_17)
+install(TARGETS object_grasping_node
+  DESTINATION lib/${PROJECT_NAME})
+
 ament_package()

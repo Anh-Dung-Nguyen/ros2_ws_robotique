@@ -115,6 +115,8 @@ geometry_msgs::msg::Twist LineFollower::compute_twist_front_only() {
     float err_front = target_v_ - v_front_;
     float wz = clamp(kp_front_ * err_front, -1.2f, 1.2f);
 
+    // Robot holonome : vy et wz corrigent dans le repère du robot.
+    // Seul vx change de signe en marche arrière.
     twist.linear.x = direction_ * linear_vel_;
     twist.angular.z = wz;
     twist.linear.y = dist_sensor_ * wz;
@@ -136,6 +138,8 @@ geometry_msgs::msg::Twist LineFollower::compute_twist() {
     float wz2 = clamp(-kp_back_ * err_back, -1.2f, 1.2f);
     float vy2 = -dist_sensor_ * wz2;
 
+    // Holonome : vy et wz restent ceux de l'aller. Seul vx change de signe.
+    // Couper un capteur, ou annuler wz, fait quitter la ligne en reculant.
     float vx = direction_ * linear_vel_;
     float vy = clamp(vy1 + vy2, -0.08f, 0.08f);
     float wz = clamp(wz1 + wz2, -1.5f, 1.5f);
